@@ -1,0 +1,329 @@
+
+
+<!DOCTYPE html>
+
+<html lang="zh-Hant">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<meta name="theme-color" content="#10243b">
+
+<title>539金字塔整合版</title>
+
+<style>
+
+body{margin:0;background:#0c1929;color:#fff;font-family:Arial,sans-serif;padding:15px}
+
+h2{color:#55d6c2}
+
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:15px 0}
+
+button{padding:11px;border:0;border-radius:9px;background:#24435d;color:white;margin:3px}
+
+button.active{background:#55d6c2;color:#10243b}
+
+.panel{background:#172b40;padding:15px;border-radius:13px;margin:12px 0}
+
+input{width:95%;padding:12px;margin:7px 0;background:#0c1929;color:white;border:1px solid #456;border-radius:8px}
+
+.ball{display:inline-flex;background:#eaf4ff;color:#17334b;border-radius:50%;width:38px;height:38px;align-items:center;justify-content:center;font-weight:bold;margin:4px}
+
+.small{color:#b5c6d6;font-size:13px}
+
+table{width:100%;font-size:13px;text-align:center}
+
+td,th{padding:7px;border-bottom:1px solid #456}
+
+.page{display:none}.page.show{display:block}
+
+</style>
+
+</head>
+
+<body>
+
+<h2>539 金字塔整合版</h2>
+
+<div class="small">每日開獎・歷史紀錄・本機保存</div>
+
+<nav>
+
+<button class="active" onclick="tab('pyramid',this)">金字塔</button>
+
+<button onclick="tab('history',this)">歷史資料</button>
+
+<button onclick="tab('help',this)">說明</button>
+
+<button onclick="tab('daily',this)">每日開獎</button>
+
+</nav>
+
+<section id="pyramid" class="page show">
+
+<div class="panel">
+
+<h3>金字塔演算</h3>
+
+<p class="small">輸入五個號碼，產生示範金字塔。</p>
+
+<input id="numbers" placeholder="例如 03 08 15 22 37">
+
+<button onclick="calculate()">開始計算</button>
+
+<div id="pyramidResult"></div>
+
+</div>
+
+</section>
+
+<section id="history" class="page">
+
+<div class="panel">
+
+<h3>歷史資料</h3>
+
+<input id="period" placeholder="期別">
+
+<input id="date" type="date">
+
+<input id="draw" placeholder="五個號碼，例如 03 08 15 22 37">
+
+<button onclick="addRecord()">手動新增</button>
+
+<button onclick="exportCSV()">匯出 CSV</button>
+
+<div id="records"></div>
+
+</div>
+
+</section>
+
+<section id="help" class="page">
+
+<div class="panel">
+
+<h3>使用說明</h3>
+
+<p>1. 每日開獎可嘗試讀取資料。</p>
+
+<p>2. 歷史資料可手動新增、刪除及匯出。</p>
+
+<p>3. 資料保存在目前手機瀏覽器。</p>
+
+<p>4. 開獎資料讀取失敗時，不會猜測號碼。</p>
+
+<p>注意：目前是新建測試版，尚未取得原金字塔 App 的程式碼，不能保證原版算法及原有歷史資料已合併。</p>
+
+</div>
+
+</section>
+
+<section id="daily" class="page">
+
+<div class="panel">
+
+<h3>每日開獎</h3>
+
+<p class="small">嘗試讀取今彩539資料；請以台灣彩券官方網站核對。</p>
+
+<button onclick="updateLottery()">立即更新</button>
+
+<div id="status">尚未更新</div>
+
+<div id="latest"></div>
+
+</div>
+
+</section>
+
+<script>
+
+const KEY='539_history_v1';
+
+let data=[];
+
+try{data=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){data=[]}
+
+function save(){
+
+ data=data.slice(0,300);
+
+ localStorage.setItem(KEY,JSON.stringify(data));
+
+ showRecords();
+
+}
+
+function tab(id,btn){
+
+ document.querySelectorAll('.page').forEach(x=>x.classList.remove('show'));
+
+ document.getElementById(id).classList.add('show');
+
+ document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));
+
+ btn.classList.add('active');
+
+}
+
+function getNums(s){
+
+ return (s.match(/\d{1,2}/g)||[]).map(Number);
+
+}
+
+function good(n){
+
+ return n.length===5&&n.every(x=>x>=1&&x<=39&&Number.isInteger(x))&&new Set(n).size===5;
+
+}
+
+function calculate(){
+
+ let n=getNums(document.getElementById('numbers').value);
+
+ if(!good(n)){alert('請輸入五個不重複的01至39號碼');return}
+
+ let html='',a=n.join('').split('').map(Number);
+
+ while(a.length){
+
+ html+='<div>'+a.map(x=>'<span class="ball">'+x+'</span>').join('')+'</div>';
+
+ if(a.length===1)break;
+
+ let b=[];
+
+ for(let i=0;i<a.length-1;i++)b.push((a[i]+a[i+1])%10);
+
+ a=b;
+
+ }
+
+ document.getElementById('pyramidResult').innerHTML=html;
+
+}
+
+function addRecord(){
+
+ let p=document.getElementById('period').value.trim();
+
+ let d=document.getElementById('date').value;
+
+ let n=getNums(document.getElementById('draw').value);
+
+ if(!p||!d||!good(n)){alert('請填寫期別、日期及五個不重複號碼');return}
+
+ data.unshift({period:p,date:d,numbers:n.sort((a,b)=>a-b)});
+
+ save();
+
+ document.getElementById('period').value='';
+
+ document.getElementById('draw').value='';
+
+}
+
+function showRecords(){
+
+ let el=document.getElementById('records');
+
+ if(!data.length){el.innerHTML='<p>目前沒有歷史資料</p>';return}
+
+ el.innerHTML='<table><tr><th>期別</th><th>日期</th><th>號碼</th><th>刪除</th></tr>'+
+
+ data.map((r,i)=>'<tr><td>'+r.period+'</td><td>'+r.date+'</td><td>'+
+
+ r.numbers.map(x=>String(x).padStart(2,'0')).join(' ')+'</td><td><button onclick="removeRecord('+i+')">刪除</button></td></tr>').join('')+'</table>';
+
+}
+
+function removeRecord(i){
+
+ if(confirm('確定刪除？')){data.splice(i,1);save()}
+
+}
+
+function exportCSV(){
+
+ let rows=[['期別','日期','號碼1','號碼2','號碼3','號碼4','號碼5'],
+
+ ...data.map(r=>[r.period,r.date,...r.numbers])];
+
+ let csv='\uFEFF'+rows.map(r=>r.join(',')).join('\n');
+
+ let a=document.createElement('a');
+
+ a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+
+ a.download='539歷史資料.csv';a.click();
+
+}
+
+async function updateLottery(){
+
+ let s=document.getElementById('status');
+
+ s.textContent='正在嘗試讀取資料…';
+
+ try{
+
+ let month=new Date().toISOString().slice(0,7);
+
+ let url='https://api.taiwanlottery.com/TLCAPIWeB/Lottery/Daily539Result?month='+month+'&pageSize=500';
+
+ let res=await fetch(url);
+
+ if(!res.ok)throw Error('資料來源回應錯誤');
+
+ let json=await res.json();
+
+ let arr=json?.content?.daily539Res;
+
+ if(!Array.isArray(arr))throw Error('資料格式無法確認');
+
+ let valid=arr.map(x=>({
+
+ period:String(x.period||''),
+
+ date:String(x.lotteryDate||'').slice(0,10),
+
+ numbers:(x.drawNumberAppear||[]).map(y=>Number(y.ballNo??y.number??y))
+
+ })).filter(r=>r.period&&r.date&&good(r.numbers));
+
+ if(!valid.length)throw Error('沒有可驗證的開獎資料');
+
+ let merged=new Map([...valid,...data].map(r=>[r.period,r]));
+
+ data=[...merged.values()].sort((a,b)=>b.period.localeCompare(a.period)).slice(0,300);
+
+ save();
+
+ let r=valid.sort((a,b)=>b.period.localeCompare(a.period))[0];
+
+ document.getElementById('latest').innerHTML='<p>'+r.period+'｜'+r.date+'</p>'+
+
+ r.numbers.map(x=>'<span class="ball">'+String(x).padStart(2,'0')+'</span>').join('');
+
+ s.textContent='更新成功：'+new Date().toLocaleString();
+
+ }catch(e){
+
+ s.textContent='更新失敗：'+e.message+'。沒有猜測或新增號碼，請以官方網站核對或手動輸入。';
+
+ }
+
+}
+
+showRecords();
+
+</script>
+
+</body>
+
+</html>
