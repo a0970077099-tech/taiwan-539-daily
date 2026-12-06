@@ -1,0 +1,326 @@
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101b30">
+<title>539第三次觸發預測</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:15px;background:#101b30;color:#edf4ff;font-family:Arial,sans-serif}
+h1{font-size:23px;color:#55d6c2}
+h2{font-size:18px;color:#55d6c2;margin-top:24px}
+.card{background:#1b2b43;border:1px solid #344761;border-radius:12px;padding:14px;margin:12px 0}
+textarea,input,select{width:100%;padding:11px;margin:7px 0;background:#0c1929;color:white;border:1px solid #536782;border-radius:8px;font-size:15px}
+button{background:#55d6c2;color:#102033;border:0;border-radius:8px;padding:12px 16px;font-weight:bold;margin:5px 3px;cursor:pointer}
+.secondary{background:#344761;color:white}
+.small{font-size:13px;color:#aebdd0;line-height:1.6}
+.stat{font-size:20px;color:#55d6c2;font-weight:bold}
+.ball{display:inline-flex;align-items:center;justify-content:center;width:35px;height:35px;margin:4px;background:#55d6c2;color:#102033;border-radius:50%;font-weight:bold}
+.item{border-bottom:1px solid #40516a;padding:10px 0;line-height:1.7}
+</style>
+</head>
+<body>
+<h1>539 第三次觸發預測</h1>
+<p class="small">獨立分析工具｜歷史資料匯入｜A→B 觸發｜第三次預測｜回測</p>
+
+<div class="card">
+<h2>一、歷史資料匯入</h2>
+<p class="small">支援兩種格式：每期一行「期別,號碼1,號碼2,號碼3,號碼4,號碼5」；或期別一行、接著五個號碼分行。</p>
+<textarea id="dataInput" rows="8" placeholder="例如：
+114311,14,18,28,36,39
+114312,01,10,20,27,36"></textarea>
+<button onclick="importData()">匯入資料</button>
+<button class="secondary" onclick="exportData()">匯出備份</button>
+<button class="secondary" onclick="document.getElementById('fileInput').click()">讀取備份檔</button>
+<input id="fileInput" type="file" accept=".txt,.csv" style="display:none" onchange="readFile(event)">
+<p id="importStatus" class="small">目前尚未匯入資料</p>
+</div>
+
+<div class="card">
+<h2>二、觸發條件</h2>
+<label> A 出現後，隔幾期出現 B：</label>
+<select id="gap">
+<option value="2" selected>第 2 期</option>
+<option value="1">第 1 期</option>
+<option value="3">第 3 期</option>
+<option value="4">第 4 期</option>
+<option value="5">第 5 期</option>
+</select>
+<label>B 出現後，往後第幾期作為預測目標：</label>
+<select id="delay">
+<option value="3" selected>第 3 期</option>
+<option value="1">第 1 期</option>
+<option value="2">第 2 期</option>
+<option value="4">第 4 期</option>
+<option value="5">第 5 期</option>
+</select>
+<button onclick="analyze()">開始分析</button>
+<p class="small">每一組 A→B 分開計算。預測第三次觸發時，只使用前兩次已完成的目標期資料。</p>
+</div>
+
+<div class="card">
+<h2>三、資料概況</h2>
+<div id="summary">尚未匯入資料</div>
+</div>
+
+<div class="card">
+<h2>四、第三次觸發預測</h2>
+<div id="prediction">匯入資料後開始分析。</div>
+</div>
+
+<div class="card">
+<h2>五、觸發組合排行</h2>
+<div id="ranking">尚未分析</div>
+</div>
+
+<div class="card">
+<h2>六、歷史回測</h2>
+<div id="backtest">尚未分析</div>
+</div>
+
+<div class="card">
+<h2>七、歷史資料</h2>
+<div id="history">尚未匯入</div>
+<button class="secondary" onclick="clearData()">清除手機資料</button>
+</div>
+
+<script>
+let draws=[];
+let results=[];
+
+function pad(n){return String(n).padStart(2,"0")}
+
+function save(){
+try{localStorage.setItem("539_trigger_draws",JSON.stringify(draws))}
+catch(e){alert("手機儲存空間不足，請先匯出備份。")}
+}
+
+function load(){
+try{
+let saved=localStorage.getItem("539_trigger_draws");
+if(saved)draws=JSON.parse(saved);
+}catch(e){draws=[]}
+showHistory();
+}
+
+function parseRows(text){
+let lines=text.trim().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+let out=[];
+
+for(let line of lines){
+let p=line.split(/[,\s，]+/).filter(Boolean);
+if(p.length>=6){
+let issue=p[0];
+let nums=p.slice(1,6).map(Number);
+out.push({issue,nums});
+}
+}
+
+if(out.length)return out;
+
+// 支援期別與五個號碼分行的格式
+let tokens=text.match(/\d+/g)||[];
+let grouped=[];
+for(let i=0;i+5<tokens.length;i+=6){
+grouped.push({
+issue:tokens[i],
+nums:tokens.slice(i+1,i+6).map(Number)
+});
+}
+return grouped;
+}
+
+function validate(rows){
+if(!rows.length)return "沒有讀取到資料。";
+for(let i=0;i<rows.length;i++){
+let r=rows[i];
+if(!r.issue||r.nums.length!==5)return "第 "+(i+1)+" 筆資料格式不完整。";
+if(r.nums.some(n=>!Number.isInteger(n)||n<1||n>39))return "第 "+(i+1)+" 筆有不在01至39的號碼。";
+if(new Set(r.nums).size!==5)return "第 "+(i+1)+" 筆有重複號碼。";
+}
+return "";
+}
+
+function importData(){
+let text=document.getElementById("dataInput").value;
+let rows=parseRows(text);
+let error=validate(rows);
+if(error){alert(error);return;}
+draws=rows;
+save();
+showHistory();
+document.getElementById("importStatus").textContent="成功匯入 "+draws.length+" 期資料。";
+alert("匯入完成，共 "+draws.length+" 期。");
+}
+
+function exportData(){
+if(!draws.length){alert("目前沒有資料可備份。");return;}
+let text=draws.map(d=>[d.issue,...d.nums.map(pad)].join(",")).join("\n");
+let blob=new Blob([text],{type:"text/csv;charset=utf-8"});
+let url=URL.createObjectURL(blob);
+let a=document.createElement("a");
+a.href=url;a.download="539歷史資料備份.csv";a.click();
+URL.revokeObjectURL(url);
+}
+
+function readFile(event){
+let file=event.target.files[0];
+if(!file)return;
+let reader=new FileReader();
+reader.onload=()=>{
+document.getElementById("dataInput").value=reader.result;
+importData();
+};
+reader.readAsText(file);
+}
+
+function contains(i,n){
+return draws[i].nums.includes(n);
+}
+
+function analyze(){
+if(draws.length<10){
+alert("至少需要10期資料才能開始分析。");
+return;
+}
+let gap=Number(document.getElementById("gap").value);
+let delay=Number(document.getElementById("delay").value);
+let offset=gap+delay;
+results=[];
+
+for(let a=1;a<=39;a++){
+for(let b=1;b<=39;b++){
+let events=[];
+for(let i=0;i+gap<draws.length;i++){
+if(contains(i,a)&&contains(i+gap,b)){
+events.push({
+first:i,
+second:i+gap,
+target:i+offset
+});
+}
+}
+if(events.length>=2){
+results.push({a,b,events});
+}
+}
+}
+
+results.sort((x,y)=>
+y.events.length-x.events.length||x.a-y.a||x.b-y.b
+);
+
+showResults();
+}
+
+function makeRank(samples){
+let counts=Array(40).fill(0);
+samples.forEach(e=>{
+draws[e.target].nums.forEach(n=>counts[n]++);
+});
+let ranked=[];
+for(let n=1;n<=39;n++){
+if(counts[n]>0)ranked.push({n,count:counts[n]});
+}
+ranked.sort((x,y)=>y.count-x.count||x.n-y.n);
+return ranked;
+}
+
+function balls(nums){
+return nums.map(n=>'<span class="ball">'+pad(n)+'</span>').join("");
+}
+
+function showResults(){
+document.getElementById("summary").innerHTML=
+"歷史期數：<span class='stat'>"+draws.length+"</span> 期<br>"+
+"找到符合條件的 A→B 組合：<span class='stat'>"+results.length+"</span> 組";
+
+let forecast=[];
+let completed=[];
+let ranking="";
+
+results.forEach(r=>{
+let finished=r.events.filter(e=>e.target<draws.length);
+let pending=r.events.filter(e=>e.target>=draws.length);
+
+if(finished.length>=2&&pending.length){
+let next=pending[0];
+let samples=finished.slice(-2);
+forecast.push({r,next,samples,ranked:makeRank(samples)});
+}
+});
+
+if(forecast.length){
+forecast.sort((x,y)=>y.r.events.length-x.r.events.length);
+let f=forecast[0];
+let nextIssue="尚未開出的下一個資料位置";
+let ranked=f.ranked;
+document.getElementById("prediction").innerHTML=
+"<p>觸發組合：<span class='stat'>"+pad(f.r.a)+" → "+pad(f.r.b)+"</span></p>"+
+"<p>前兩次已完成的目標期：</p>"+
+"<p>"+draws[f.samples[0].target].issue+"："+draws[f.samples[0].target].nums.map(pad).join("、")+"</p>"+
+"<p>"+draws[f.samples[1].target].issue+"："+draws[f.samples[1].target].nums.map(pad).join("、")+"</p>"+
+"<p>第三次觸發已形成，預測目標位置："+nextIssue+"</p>"+
+"<p>兩次目標期曾出現的參考號碼：</p>"+balls(ranked.map(x=>x.n))+
+"<p class='small'>此預測只使用前兩次已完成目標期，沒有使用尚未開出的目標期號碼。</p>";
+}else{
+document.getElementById("prediction").innerHTML=
+"目前尚未找到「前兩次目標期已完成、第三次觸發已形成、但目標期尚未開出」的組合。<p class='small'>資料增加後可再次分析。";
+}
+
+results.slice(0,30).forEach((r,i)=>{
+ranking+="<div class='item'>"+(i+1)+". "+pad(r.a)+" → "+pad(r.b)+
+"｜觸發 "+r.events.length+" 次</div>";
+});
+document.getElementById("ranking").innerHTML=ranking||"目前沒有符合組合。";
+
+if(forecast.length){
+document.getElementById("backtest").innerHTML=
+"以下回測以每次事件之前最近兩個已完成目標期作為參考，不使用當次目標期資料。"+
+forecast.slice(0,10).map(f=>backtestOne(f.r)).join("");
+}else{
+document.getElementById("backtest").textContent="目前沒有可供第三次預測的組合。";
+}
+}
+
+function backtestOne(r){
+let tested=0,matched=0;
+let finished=r.events.filter(e=>e.target<draws.length);
+for(let k=2;k<finished.length;k++){
+let samples=finished.slice(k-2,k);
+let predicted=makeRank(samples).map(x=>x.n);
+let actual=draws[finished[k].target].nums;
+tested++;
+if(actual.some(n=>predicted.includes(n)))matched++;
+}
+return "<div class='item'><b>"+pad(r.a)+" → "+pad(r.b)+"</b><br>"+
+"第三次以後回測："+tested+" 次<br>"+
+"至少命中一個參考號碼："+matched+" 次"+
+(tested?"（"+(matched/tested*100).toFixed(1)+"%）":"")+"</div>";
+}
+
+function showHistory(){
+document.getElementById("summary").innerHTML=
+"目前保存："+draws.length+" 期";
+document.getElementById("history").innerHTML=
+draws.slice().reverse().slice(0,20).map(d=>
+"<div class='item'>第 "+d.issue+" 期："+d.nums.map(pad).join("、")+"</div>"
+).join("")||"尚未匯入資料";
+}
+
+function clearData(){
+if(!confirm("確定清除手機內保存的539資料？請先備份。"))return;
+draws=[];results=[];
+localStorage.removeItem("539_trigger_draws");
+showHistory();
+document.getElementById("prediction").textContent="資料已清除";
+document.getElementById("ranking").textContent="尚未分析";
+document.getElementById("backtest").textContent="尚未分析";
+}
+
+load();
+</script>
+</body>
+</html>
