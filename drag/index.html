@@ -36,6 +36,12 @@ button{background:#55d6c2;color:#102033;border:0;border-radius:8px;padding:12px 
 <button class="secondary" onclick="document.getElementById('fileInput').click()">讀取備份檔</button>
 <input id="fileInput" type="file" accept=".txt,.csv" style="display:none" onchange="readFile(event)">
 <p id="importStatus" class="small">目前尚未匯入資料</p>
+<div class="item">
+<h3>歷史資料自動更新</h3>
+<p id="autoStatus" class="small">準備檢查最新開獎資料…</p>
+<button onclick="syncOfficialData()">立即更新539資料</button>
+<p class="small">開啟App自動檢查，保留原有資料，只補入尚未保存的期別。</p>
+</div>
 </div>
 
 <div class="card">
@@ -96,7 +102,37 @@ function save(){
 try{localStorage.setItem("539_trigger_draws",JSON.stringify(draws))}
 catch(e){alert("手機儲存空間不足，請先匯出備份。")}
 }
-
+async function syncOfficialData(){
+  const status=document.getElementById("autoStatus");
+  status.textContent="正在查詢539最新開獎資料…";
+  try{
+    const now=new Date();
+    const month=now.getFullYear()+"-"+String(now.getMonth()+1).padStart(2,"0");
+    const url="https://api.taiwanlottery.com/TLCAPIWeB/Lottery/Daily539Result?month="+month+"&pageSize=50";
+    const response=await fetch(url);
+    if(!response.ok) throw new Error("資料來源暫時無法連線");
+    const data=await response.json();
+    const list=data.content?.daily539Res||[];
+    let added=0;
+    list.forEach(item=>{
+      const nums=(item.drawNumberAppear||"").match(/\d+/g)?.map(Number)||[];
+      if(nums.length!==5||new Set(nums).size!==5||nums.some(n=>n<1||n>39)) return;
+      const issue=String(item.period||"");
+      if(!issue||draws.some(d=>String(d.issue)===issue)) return;
+      draws.push({issue,date:item.lotteryDate||"",numbers:nums});
+      added++;
+    });
+    draws.sort((a,b)=>String(a.issue).localeCompare(String(b.issue)));
+    save();
+    status.textContent=added
+      ?"更新完成，新增 "+added+" 期資料。"
+      :"查詢完成，沒有新的有效期別。";
+    if(typeof render==="function") render();
+    else if(typeof showData==="function") showData();
+  }catch(error){
+    status.textContent="更新失敗："+error.message+"；原有資料沒有刪除。";
+  }
+}
 function load(){
 try{
 let saved=localStorage.getItem("539_trigger_draws");
@@ -321,6 +357,7 @@ document.getElementById("backtest").textContent="尚未分析";
 }
 
 load();
+syncOfficialData();
 </script>
 </body>
 </html>
